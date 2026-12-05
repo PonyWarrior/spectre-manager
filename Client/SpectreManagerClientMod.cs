@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.RegularExpressions;
 using LocalExile.Client.Sdk;
 using LocalExile.Client.Sdk.Engine;
 
@@ -66,9 +65,8 @@ public sealed class SpectreManagerClientMod : IClientMod
     IClientContext? _context;
     bool _unloading;
     SpectreManagerState? _state;
-    string _filter = "";
+    SpectreFilter _filter = new("");
     string _typed = ""; // the box's text, applied by Enter or Apply
-    Regex? _filterRegex; // null: no filter, or not a valid pattern (then plain text)
     int _page;
     int _armedForget; // the number whose Forget was clicked once
     const int SpectresTab = 0, ItemsTab = 1, SummonedTab = 2;
@@ -271,7 +269,7 @@ public sealed class SpectreManagerClientMod : IClientMod
         _filterBox = window.Find<ITextBox>("filter_box");
         if (_filterBox is not null)
         {
-            _filterBox.Text = _typed = _filter; // a rebuild drops unapplied typing
+            _filterBox.Text = _typed = _filter.Text; // a rebuild drops unapplied typing
             // Typing waits a moment before a rebuild (which takes the focus from the box).
             _filterBox.TextChanged += text => OnGameThread(() => { _filterTyping = true; _typed = text; }); // applied by Enter or Apply
         }
@@ -567,23 +565,12 @@ public sealed class SpectreManagerClientMod : IClientMod
     /// <summary>Like the game's searches: a case-insensitive regular expression, or plain text while it is not a valid one.</summary>
     void SetFilter(string text)
     {
-        _filter = text.Trim();
+        _filter = new(text);
         _page = 0;
         _armedForget = 0;
-        try { _filterRegex = _filter.Length == 0 ? null : new Regex(_filter, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50)); }
-        catch (ArgumentException) { _filterRegex = null; } // half-typed pattern such as "(" or "["
     }
 
-    bool Matches(string name)
-    {
-        if (_filter.Length == 0) return true;
-        if (_filterRegex is { } regex)
-        {
-            try { return regex.IsMatch(name); }
-            catch (RegexMatchTimeoutException) { }
-        }
-        return name.Contains(_filter, StringComparison.OrdinalIgnoreCase);
-    }
+    bool Matches(string name) => _filter.Matches(name);
 
     /// <summary>One click, once: a native button can report a click twice.</summary>
     void Click(Action action) => OnGameThread(() =>

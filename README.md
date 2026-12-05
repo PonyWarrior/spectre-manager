@@ -55,6 +55,12 @@ needs LECE installed in `<LocalExile>\Client` (or `-p:ClientSdkFeed=<folder with
 and puts the client half in `<LocalExile>\Client\Mods\spectremanager\`; restart the client to load it. The menu entry's
 icon shows from the second client start (the first one prepares it).
 
+Unit tests (library, stored corpse items, favorites, messages, the window's search):
+
+```
+dotnet run --project tests\SpectreManager.Tests.csproj -p:LocalExileRoot=<LocalExile>
+```
+
 The mod is also listed in [LocalExile-Mods](https://github.com/LocalExile/LocalExile-Mods).
 
 Earlier versions were called Spectre Library: their saved libraries, items and favorites move over the first time each

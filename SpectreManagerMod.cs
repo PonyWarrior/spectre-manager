@@ -56,31 +56,12 @@ public sealed class SpectreManagerMod : IMod
     ISavedData Store(Player player)
     {
         var world = Program.WorldOf(player);
-        CarryOver(world.CharacterData);
-        if (_shared) CarryOver(world.AccountData);
+        SpectreBook.CarryOver(world.CharacterData);
+        if (_shared) SpectreBook.CarryOver(world.AccountData);
         return _shared ? world.AccountData : world.CharacterData;
     }
 
-    // Saves from before the rename (the mod was Spectre Library, keys spectrelibrary.*) move to the new keys once.
-    static readonly string[] OldKeys = ["spectres", "imported", "imported.account", "items", "favorites"];
-
-    static void CarryOver(ISavedData data)
-    {
-        foreach (string name in OldKeys)
-        {
-            string old = "spectrelibrary." + name;
-            if (data.Get(old) is not { } value) continue;
-            data.Change("spectremanager." + name, now => now ?? value);
-            data.Remove(old);
-        }
-    }
-
-    static List<string> Read(string? json)
-    {
-        if (json is null) return [];
-        try { return JsonSerializer.Deserialize<List<string>>(json) ?? []; }
-        catch (JsonException) { return []; }
-    }
+    static List<string> Read(string? json) => SpectreBook.Read(json);
 
     /// <summary>The library, newest first. The first time a character uses it, the character's game bank is merged in,
     /// and with the account scope also the character's own library (from the character scope).</summary>
@@ -93,27 +74,13 @@ public sealed class SpectreManagerMod : IMod
         {
             var known = Read(CharacterSaves.ModuleData(Program.CharacterName(player), GameBankKey));
             if (_shared) known = [.. Read(character.Get(LibraryKey)), .. known];
-            store.Change(LibraryKey, json =>
-            {
-                var library = Read(json);
-                foreach (string variety in known)
-                    if (!library.Contains(variety, StringComparer.Ordinal)) library.Add(variety);
-                return JsonSerializer.Serialize(library);
-            });
+            store.Change(LibraryKey, json => SpectreBook.Merge(json, known));
             character.Change(imported, _ => "1");
         }
         return Read(store.Get(LibraryKey));
     }
 
-    void Remember(Player player, string variety) =>
-        Store(player).Change(LibraryKey, json =>
-        {
-            var library = Read(json);
-            if (library.Count > 0 && library[0] == variety) return null;   // unchanged: nothing to write
-            library.Remove(variety);
-            library.Insert(0, variety);
-            return JsonSerializer.Serialize(library);
-        });
+    void Remember(Player player, string variety) => Store(player).Change(LibraryKey, json => SpectreBook.Remember(json, variety));
 
     // ---- corpse-item spectres: the library keeps the items themselves ----
     // Raising a spectre from a real corpse item stores that item (count + 1). Laying one takes a stored item out until
@@ -129,22 +96,14 @@ public sealed class SpectreManagerMod : IMod
 
     /// <summary>Stored corpse items by monster type. Before the first write, every corpse-item spectre already in the
     /// library counts as one stored item (it was raised from one).</summary>
-    Dictionary<string, int> Stored(Player player)
-    {
-        if (Store(player).Get(ItemsKey) is { } json)
-        {
-            try { return JsonSerializer.Deserialize<Dictionary<string, int>>(json) ?? []; }
-            catch (JsonException) { return []; }
-        }
-        return Library(player).Where(IsItemSpectre).ToDictionary(v => v, _ => 1, StringComparer.Ordinal);
-    }
+    Dictionary<string, int> Stored(Player player) =>
+        SpectreBook.ReadStored(Store(player).Get(ItemsKey))
+        ?? Library(player).Where(IsItemSpectre).ToDictionary(v => v, _ => 1, StringComparer.Ordinal);
 
     void ChangeStored(Player player, string variety, int delta)
     {
-        var stored = Stored(player);
-        int count = Math.Max(0, stored.GetValueOrDefault(variety) + delta);
-        if (count == 0) stored.Remove(variety); else stored[variety] = count;
-        Store(player).Change(ItemsKey, _ => JsonSerializer.Serialize(stored));
+        string json = SpectreBook.ChangeStored(Stored(player), variety, delta);
+        Store(player).Change(ItemsKey, _ => json);
     }
 
     /// <summary>Items of a type in use: its corpse-item spectres alive now plus its corpses laid and not raised yet.</summary>
@@ -234,29 +193,27 @@ public sealed class SpectreManagerMod : IMod
     {
         var favorites = Read(Store(player).Get(FavoritesKey)).ToHashSet(StringComparer.Ordinal);
         var all = Library(player);
-        var library = all.Where(favorites.Contains).Concat(all.Where(v => !favorites.Contains(v))).ToList();
+        var library = SpectreBook.Ordered(all, favorites);
         var stored = Stored(player);
-        string Plain(string variety) => Monsters.Find(variety)?.Name ?? variety;
-        var named = library.GroupBy(Plain).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
-        string Name(string variety) => named.Contains(Plain(variety)) ? $"{Plain(variety)} ({variety[(variety.LastIndexOf('/') + 1)..]})" : Plain(variety);
+        var names = SpectreBook.Names(library, variety => Monsters.Find(variety)?.Name ?? variety);
         return [.. library.Select((variety, i) =>
         {
             bool item = IsItemSpectre(variety);
             int count = item ? stored.GetValueOrDefault(variety) : 0;
-            return (i + 1, variety, Name(variety), item, count, item ? Math.Max(0, count - Out(player, variety)) : 0, favorites.Contains(variety));
+            return (i + 1, variety, names[i], item, count, item ? Math.Max(0, count - Out(player, variety)) : 0, favorites.Contains(variety));
         })];
     }
 
     static string Describe((int Number, string Variety, string Name, bool Item, int Stored, int Available, bool Favorite) e) =>
-        (e.Favorite ? "*" : "") + (e.Item ? $"{e.Number}. {e.Name} (item, {e.Available}/{e.Stored} free)" : $"{e.Number}. {e.Name}");
+        SpectreBook.Describe(e.Number, e.Name, e.Item, e.Stored, e.Available, e.Favorite);
 
     string Forget(Player player, int number)
     {
         var entries = Entries(player);
         if (number < 1 || number > entries.Count) return $"Usage: /spectres forget <number from 1 to {entries.Count}>";
         var gone = entries[number - 1];
-        Store(player).Change(LibraryKey, json => { var l = Read(json); l.Remove(gone.Variety); return JsonSerializer.Serialize(l); });
-        if (gone.Favorite) Store(player).Change(FavoritesKey, json => { var l = Read(json); l.Remove(gone.Variety); return JsonSerializer.Serialize(l); });
+        Store(player).Change(LibraryKey, json => SpectreBook.Without(json, gone.Variety));
+        if (gone.Favorite) Store(player).Change(FavoritesKey, json => SpectreBook.Without(json, gone.Variety));
         if (!gone.Item || gone.Stored == 0) return $"Forgot {gone.Name}.";
         ChangeStored(player, gone.Variety, -gone.Stored);
         return $"Forgot {gone.Name} and its {gone.Stored} stored corpse item(s).";
@@ -267,12 +224,7 @@ public sealed class SpectreManagerMod : IMod
         var entries = Entries(player);
         if (number < 1 || number > entries.Count) return $"Usage: /spectres fav <number from 1 to {entries.Count}>";
         var e = entries[number - 1];
-        Store(player).Change(FavoritesKey, json =>
-        {
-            var l = Read(json);
-            if (!l.Remove(e.Variety)) l.Add(e.Variety);
-            return JsonSerializer.Serialize(l);
-        });
+        Store(player).Change(FavoritesKey, json => SpectreBook.ToggleFavorite(json, e.Variety));
         return e.Favorite ? $"{e.Name} is no longer a favorite." : $"{e.Name} is a favorite: it is listed first.";
     }
 
@@ -367,8 +319,7 @@ public sealed class SpectreManagerMod : IMod
         if (RaiseSkill(player) is not { } skill) return "Raise Spectre is not socketed in a usable item (or its requirements are not met).";
         if (InTown(player) || player.PlayerLife <= 0) return "Spectres can be raised only outside town, while alive.";
         var summoned = Summoned(player);
-        if (replace == 0 && summoned.Count >= skill.Limit)
-            return $"You have {summoned.Count} of {skill.Limit} spectres: choose one to replace in the Spectre Manager window.";
+        if (SpectreBook.LimitRefusal(summoned.Count, skill.Limit, replace) is { } wait) return wait;
         if (replace != 0 && summoned.Any(s => s.Id == replace) && !Unsummon(player, replace))
             return "Could not unsummon the spectre to replace.";
         var (message, corpse) = await LayCorpse(player, varietyId);
@@ -425,10 +376,8 @@ public sealed class SpectreManagerMod : IMod
         bool item = IsItemSpectre(varietyId);
         if (item)
         {
-            int stored = Stored(player).GetValueOrDefault(varietyId);
-            if (stored - Out(player, varietyId) <= 0)
-                return (stored == 0 ? $"No {variety.Name} corpse item is stored: raise one from its item to store it."
-                    : $"All {stored} stored {variety.Name} corpse item(s) are in use (raised, or laid and not raised yet).", 0);
+            if (SpectreBook.ItemRefusal(variety.Name, Stored(player).GetValueOrDefault(varietyId), Out(player, varietyId)) is { } refusal)
+                return (refusal, 0);
         }
 
         var at = NextToPlayer(player, bodySize: 0);

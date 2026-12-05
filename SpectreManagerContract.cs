@@ -1,4 +1,33 @@
+using System.Text.RegularExpressions;
+
 namespace LocalExile.Mods.SpectreManager;
+
+/// <summary>The window's search, like the game's: a case-insensitive regular expression, or plain text while the text
+/// is not a valid one (a half-typed "(" or "[").</summary>
+public sealed class SpectreFilter
+{
+    readonly Regex? _regex;
+
+    public SpectreFilter(string text)
+    {
+        Text = text.Trim();
+        try { _regex = Text.Length == 0 ? null : new Regex(Text, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50)); }
+        catch (ArgumentException) { _regex = null; }
+    }
+
+    public string Text { get; }
+
+    public bool Matches(string name)
+    {
+        if (Text.Length == 0) return true;
+        if (_regex is { } regex)
+        {
+            try { return regex.IsMatch(name); }
+            catch (RegexMatchTimeoutException) { }
+        }
+        return name.Contains(Text, StringComparison.OrdinalIgnoreCase);
+    }
+}
 
 /// <summary>Shared constants and wire records for <c>spectremanager</c>, compiled into both the server and the client DLL.</summary>
 public static class SpectreManagerProtocol

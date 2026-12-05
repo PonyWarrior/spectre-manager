@@ -1,88 +1,96 @@
 # Spectre Manager
 
-Remembers every monster type you raise as a spectre, corpse-item spectres (Perfect Hydra and the like) included, with no
-limit, and spawns a spectral corpse of any of them at your feet to raise again with your own Raise Spectre gem. The gem's
-level, spectre count and replacement rules stay the game's.
-
-Corpse-item spectres keep the item's cost: raising one from its item stores that item in the library, and each stored
-item gives one spectre at a time. Spawning it puts the item in use; it is free again once that spectre is gone, or once its
-corpse is used otherwise or left unraised in another area. The list shows them as `(item, free/stored)`; forgetting one
-discards its stored items.
-
-| Command | |
-|---|---|
-| `/spectres` | lists the library, newest first |
-| `/spectres <filter>` | lists the ones whose name matches; a filter that matches one spawns it |
-| `/spectres <number>` | spawns that spectre's corpse at your feet (outside town, at the area's level) |
-| `/spectres forget <number>` | removes it from the library |
-| `/spectres fav <number>` | marks it as a favorite, listed first (again to unmark) |
-| `/spectres scope character\|account` | this character's library, or the one its account shares in this league (alone: shows which) |
-| `/spectres panel` | opens the library window (needs the client half, see below) |
-
-With the [LocalExile Client Extender](https://github.com/LocalExile/LocalExile-ClientExtender) (1.3.0 or newer) and the
-mod's client half in `Client\Mods\spectremanager\`, **Alt+L** opens a window in the middle of the screen (drag its
-title to move it) with three tabs of animated cards, twelve at a time: ordinary spectres, corpse-item spectres and the
-spectres summoned now. Library cards have a favorite star, a **Raise** button (casts your Raise Spectre gem on a corpse
-spawned at your feet; greyed out without the gem or in town) and a **Forget** button (asks for a second click); a filter
-box filters them (Enter or Apply, regex). At your spectre limit, Raise asks which summoned spectre to replace (or
-Cancel). The **Settings** button chooses the library (see below). Summoned cards have a favorite star and an **Unsummon** button. Without it the chat commands do everything
-except raising and unsummoning.
+A [LocalExile](https://github.com/LocalExile/LocalExile) mod that remembers every monster you raise as a spectre, with
+no limit, lets you raise any of them again whenever you like, and lets you choose which summoned spectre a new one
+replaces.
 
 ![The Spectres tab](docs/spectres.png)
 
-![The Corpse items tab](docs/corpse-items.png)
+| Corpse items | Summoned |
+|---|---|
+| ![The Corpse items tab](docs/corpse-items.png) | ![The Summoned tab](docs/summoned.png) |
 
-![The Summoned tab](docs/summoned.png)
+## Features
+
+- **Unlimited library**: every spectre you raise is saved, including corpse-item spectres (Perfect Hydra and the like).
+- **Raise any of them**: a spectral corpse is spawned at your feet and raised with your own Raise Spectre gem. The gem's
+  level and spectre count still apply.
+- **Choose what gets replaced**: at your spectre limit, raising from the window asks which summoned spectre to swap out (or Cancel)
+  instead of letting the game drop the oldest one. Rebuild your lineup one spectre at a time.
+- **Corpse items keep their cost**: each stored item gives one spectre at a time. It is free again once that spectre
+  is gone.
+- **Window** (**Alt+L** or the game menu): animated cards, twelve per page, with Spectres, Corpse items and Summoned
+  tabs, a filter (words or regex), favorites, Raise, Forget and Unsummon.
+- **Per character or per account**: share one library between the account's characters in the same league, or keep
+  one per character.
+- **Chat commands**: everything except raising and unsummoning also works without the window.
+
+## Commands
+
+| Command | |
+|---|---|
+| `/spectres` | List the library, newest first |
+| `/spectres <filter>` | List matches; a single match is spawned |
+| `/spectres <number>` | Spawn that spectre's corpse at your feet (outside town) |
+| `/spectres forget <number>` | Remove it from the library |
+| `/spectres fav <number>` | Toggle favorite (listed first) |
+| `/spectres scope character\|account` | Choose this character's library or the account's |
+| `/spectres panel` | Open the window |
+
+## Settings
 
 | Setting | Default | |
 |---|---|---|
-| `scope` | `character` | `character`: each character has its own library; `account`: one library for the account's characters in the same league. A character's own choice (window Settings or `/spectres scope`) wins over it; each library keeps its spectres when switching, and a character's stored corpse items are shared while it uses the account library, then go back with it to its own |
+| `scope` | `character` | `character` or `account`. A character's own choice (window Settings or `/spectres scope`) overrides it. |
 
-The first time a character uses the library, the spectres the game already remembers for it (its last 16, without
-corpse-item spectres) are added; with `account`, that character's own library is added too.
+- Switching keeps both libraries. Stored corpse items stay with their character, are shared while it uses the account
+  library, and go back with it.
+- On first use, the spectres the game already remembers for the character (its last 16) are added.
 
-Works with: 0.1.0 works with LocalExile v0.7.2-beta (client half: LECE 1.3.0, client 3.29.3d).
+## Requirements
 
-Until LocalExile has a public way for a mod to place a corpse or unsummon a minion, the mod uses the game's own corpse-item
-placement and minion removal through
-reflection; if a LocalExile update changes it, `/spectres <number>` says so instead of spawning a corpse.
+| | Version |
+|---|---|
+| LocalExile | v0.7.2-beta |
+| Window (optional) | [LocalExile Client Extender](https://github.com/LocalExile/LocalExile-ClientExtender) 1.3.0, client 3.29.3d |
 
-## Building and installing
+## Install
 
-A mod for [LocalExile](https://github.com/LocalExile/LocalExile). From this folder, with `<LocalExile>` the LocalExile
-checkout (default: `..\LocalExile`):
+From this folder (`<LocalExile>` is your LocalExile checkout, default `..\LocalExile`):
 
 ```
 dotnet build SpectreManager.csproj -p:LocalExileRoot=<LocalExile>
 dotnet build Client\SpectreManager.Client.csproj -p:LocalExileRoot=<LocalExile>
 ```
 
-The first puts the server half in `<LocalExile>\Mods\Binaries\spectremanager\` (a running Gateway loads it). The second
-needs LECE installed in `<LocalExile>\Client` (or `-p:ClientSdkFeed=<folder with LocalExile.Client.Sdk.1.3.0.nupkg>`)
-and puts the client half in `<LocalExile>\Client\Mods\spectremanager\`; restart the client to load it. The menu entry's
-icon shows from the second client start (the first one prepares it).
+- **Server half** → `<LocalExile>\Mods\Binaries\spectremanager\`. A running Gateway loads it.
+- **Client half** → `<LocalExile>\Client\Mods\spectremanager\`. It needs LECE in `<LocalExile>\Client`, or
+  `-p:ClientSdkFeed=<folder with the LECE .nupkg>`. Restart the client. The menu icon appears from the second start.
 
-Unit tests (library, stored corpse items, favorites, messages, the window's search):
+Tests:
 
 ```
 dotnet run --project tests\SpectreManager.Tests.csproj -p:LocalExileRoot=<LocalExile>
 ```
 
-The mod is also listed in [LocalExile-Mods](https://github.com/LocalExile/LocalExile-Mods).
+## Notes
 
-Earlier versions were called Spectre Library: their saved libraries, items and favorites move over the first time each
-character plays.
+- Spawning corpses and unsummoning use LocalExile internals through reflection, until LocalExile offers a public way.
+  If an update breaks this, `/spectres <number>` says so.
+- Libraries saved by earlier versions (called Spectre Library) move over automatically.
+- Also listed in [LocalExile-Mods](https://github.com/LocalExile/LocalExile-Mods).
 
 ## Credits
 
 - [bcdec](https://github.com/iOrange/bcdec) (MIT / Unlicense): BC7 decoding in `Client/Preview/Bc7*.cs`.
-- [poe_data_tools](https://github.com/adamthedash/poe_data_tools) (Apache License 2.0): the `.smd` and `.ast` layouts in `Client/Preview/Formats.cs`.
-- The deathrecap mod in [LocalExile-Mods](https://github.com/LocalExile/LocalExile-Mods) (Apache License 2.0, see
-  `LICENSES/Apache-2.0.txt`): `NativeBridgeProtocol.cs`, `Directory.Build.props` and `Client/SpectreManager.Client.csproj`
-  are adapted from it.
-- The menu icon is drawn for this mod. The monster previews are rendered on your machine from your own client's files;
-  no game files are part of this repository.
+- [poe_data_tools](https://github.com/adamthedash/poe_data_tools) (Apache 2.0): `.smd` and `.ast` layouts in
+  `Client/Preview/Formats.cs`.
+- The deathrecap mod in [LocalExile-Mods](https://github.com/LocalExile/LocalExile-Mods) (Apache 2.0, see
+  `LICENSES/Apache-2.0.txt`): `NativeBridgeProtocol.cs`, `Directory.Build.props` and
+  `Client/SpectreManager.Client.csproj` are adapted from it.
+- The menu icon is drawn for this mod. Monster previews are rendered on your machine from your own game files; no game
+  files are included.
 
 ## License
 
-MIT, see `LICENSE`, except the files adapted from deathrecap, which stay under the Apache License 2.0.
+MIT (see `LICENSE`), except the files adapted from deathrecap, which stay under Apache 2.0.

@@ -16,12 +16,14 @@ public sealed class SpectreManagerMod : IMod
     // Stored corpse items, by monster type: a JSON object of counts, beside the library.
     const string ItemsKey = "spectremanager.items";
     const string FavoritesKey = "spectremanager.favorites"; // JSON list of monster types, shown first
+    // The character's own scope choice (window settings, /spectres scope); without one the mod setting applies.
+    const string ScopeKey = "spectremanager.scope";
     // The game's own bank of recently raised spectres (Summons.cs), a list of MonsterVarieties ids: imported once per character.
     const string GameBankKey = "Game.SpectreBank";
     const double CheckSeconds = 1;
 
     static readonly Lock Gate = new();
-    bool _shared;
+    string _defaultScope = SpectreBook.CharacterScope;
     readonly NativeBridgeProtocol _bridge = new();
     // Per player: seconds since the last check, and the spectres (summon ids) seen alive then.
     readonly Dictionary<Player, (double Since, HashSet<uint> Seen)> _watch = new(ReferenceEqualityComparer.Instance);
@@ -31,10 +33,10 @@ public sealed class SpectreManagerMod : IMod
     public void Load(IModContext mod)
     {
         string id = mod.Manifest.Id;
-        _shared = mod.Settings<Choices>().Scope == "account";
+        _defaultScope = mod.Settings<Choices>().Scope;
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, seconds) => Check(player, seconds) ? Push(player) : Task.CompletedTask));
         GameEvents.Command(id, "spectres",
-            "/spectres [filter] lists the library; /spectres <number or name> lays that spectre's corpse at your feet; /spectres forget <number>; /spectres fav <number> lists it first (again: not); /spectres panel opens the window (LECE)",
+            "/spectres [filter] lists the library; /spectres <number or name> spawns that spectre's corpse at your feet; /spectres forget <number>; /spectres fav <number> lists it first (again: not); /spectres scope character|account; /spectres panel opens the window (LECE)",
             (player, args) => Run(player, args));
         // The client half (LECE): its panel talks over the host ruleset channel.
         GameEvents.Packet(InstanceRulesets.ActionId).Add(id, (player, message) => _bridge.TryHandleRulesetActionAsync(player, message, OnRequest));
@@ -53,12 +55,29 @@ public sealed class SpectreManagerMod : IMod
         });
     }
 
+    bool Shared(Player player) => SpectreBook.IsShared(Program.WorldOf(player).CharacterData.Get(ScopeKey), _defaultScope);
+
     ISavedData Store(Player player)
     {
         var world = Program.WorldOf(player);
+        bool shared = Shared(player);
         SpectreBook.CarryOver(world.CharacterData);
-        if (_shared) SpectreBook.CarryOver(world.AccountData);
-        return _shared ? world.AccountData : world.CharacterData;
+        if (!shared)
+        {
+            SpectreBook.Leave(world.CharacterData, world.AccountData, Program.CharacterName(player));
+            return world.CharacterData;
+        }
+        SpectreBook.CarryOver(world.AccountData);
+        SpectreBook.Join(world.CharacterData, world.AccountData, Program.CharacterName(player), IsItemSpectre);
+        return world.AccountData;
+    }
+
+    /// <summary>The character's choice of library: its own, or the account's in this league. Each keeps its spectres.</summary>
+    string SetScope(Player player, string value)
+    {
+        if (SpectreBook.ParseScope(value) is not { } scope) return "Usage: /spectres scope character|account";
+        Program.WorldOf(player).CharacterData.Change(ScopeKey, _ => scope);
+        return $"The spectre library is now shared by {ScopeText(player)}.";
     }
 
     static List<string> Read(string? json) => SpectreBook.Read(json);
@@ -69,11 +88,12 @@ public sealed class SpectreManagerMod : IMod
     {
         var store = Store(player);
         var character = Program.WorldOf(player).CharacterData;
-        string imported = ImportedKey + (_shared ? ".account" : "");
+        bool shared = Shared(player);
+        string imported = ImportedKey + (shared ? ".account" : "");
         if (character.Get(imported) is null)
         {
             var known = Read(CharacterSaves.ModuleData(Program.CharacterName(player), GameBankKey));
-            if (_shared) known = [.. Read(character.Get(LibraryKey)), .. known];
+            if (shared) known = [.. Read(character.Get(LibraryKey)), .. known];
             store.Change(LibraryKey, json => SpectreBook.Merge(json, known));
             character.Change(imported, _ => "1");
         }
@@ -95,15 +115,25 @@ public sealed class SpectreManagerMod : IMod
         Corpses.Bodies is { } bodies && Monsters.Find(varietyId) is { } variety && bodies.Contains(variety.Row);
 
     /// <summary>Stored corpse items by monster type. Before the first write, every corpse-item spectre already in the
-    /// library counts as one stored item (it was raised from one).</summary>
-    Dictionary<string, int> Stored(Player player) =>
-        SpectreBook.ReadStored(Store(player).Get(ItemsKey))
-        ?? Library(player).Where(IsItemSpectre).ToDictionary(v => v, _ => 1, StringComparer.Ordinal);
+    /// library counts as one stored item (it was raised from one). Shared: every character's items in the account's.</summary>
+    Dictionary<string, int> Stored(Player player)
+    {
+        var store = Store(player);
+        if (Shared(player)) return SpectreBook.SharedStored(store);
+        return SpectreBook.ReadStored(store.Get(ItemsKey))
+            ?? Library(player).Where(IsItemSpectre).ToDictionary(v => v, _ => 1, StringComparer.Ordinal);
+    }
 
     void ChangeStored(Player player, string variety, int delta)
     {
+        var store = Store(player);
+        if (Shared(player))
+        {
+            SpectreBook.ChangeSharedStored(store, Program.CharacterName(player), variety, delta);
+            return;
+        }
         string json = SpectreBook.ChangeStored(Stored(player), variety, delta);
-        Store(player).Change(ItemsKey, _ => json);
+        store.Change(ItemsKey, _ => json);
     }
 
     /// <summary>Items of a type in use: its corpse-item spectres alive now plus its corpses laid and not raised yet.</summary>
@@ -228,7 +258,7 @@ public sealed class SpectreManagerMod : IMod
         return e.Favorite ? $"{e.Name} is no longer a favorite." : $"{e.Name} is a favorite: it is listed first.";
     }
 
-    string ScopeText => _shared ? "this account's characters in this league" : "this character";
+    string ScopeText(Player player) => Shared(player) ? "this account's characters in this league" : "this character";
 
     async Task Run(Player player, string[] args)
     {
@@ -241,6 +271,13 @@ public sealed class SpectreManagerMod : IMod
         if (args.Length >= 1 && (args[0].Equals("fav", StringComparison.OrdinalIgnoreCase) || args[0].Equals("favorite", StringComparison.OrdinalIgnoreCase)))
         {
             await player.Commands!.Reply(args.Length == 2 && int.TryParse(args[1], out int n) ? Favorite(player, n) : Favorite(player, 0));
+            await Push(player);
+            return;
+        }
+        if (args.Length >= 1 && args[0].Equals("scope", StringComparison.OrdinalIgnoreCase))
+        {
+            await player.Commands!.Reply(args.Length == 2 ? SetScope(player, args[1])
+                : $"The spectre library is shared by {ScopeText(player)}. /spectres scope character|account changes it.");
             await Push(player);
             return;
         }
@@ -265,8 +302,8 @@ public sealed class SpectreManagerMod : IMod
         if (query.Length > 0 && shown.Count == 1) { await player.Commands!.Reply(await Lay(player, shown[0].Variety)); return; }
         if (entries.Count == 0) { await player.Commands!.Reply("The spectre library is empty: raise a spectre to add it."); return; }
         if (shown.Count == 0) { await player.Commands!.Reply($"No spectre in the library matches \"{query}\"."); return; }
-        await player.Commands!.Reply($"Spectre library ({ScopeText}), " +
-            $"/spectres <number> lays one: " + string.Join(", ", shown.Select(Describe)));
+        await player.Commands!.Reply(SpectreBook.ListReply($"Spectre library ({ScopeText(player)}), /spectres <number> spawns one: ",
+            [.. shown.Select(Describe)]));
     }
 
     SpectreManagerState State(Player player, string message, bool openPanel = false)
@@ -280,7 +317,7 @@ public sealed class SpectreManagerMod : IMod
         }).ToList();
         int limit = RaiseSkill(player)?.Limit ?? 0;
         return new([.. entries.Select(e => new SpectreManagerEntry(e.Number, e.Name, e.Item, e.Stored, e.Available, Monsters.Find(e.Variety)?.AnimatedObject ?? "", e.Favorite))],
-            ScopeText, message, openPanel, summoned, limit > 0 && !InTown(player) && player.PlayerLife > 0, limit);
+            ScopeText(player), message, openPanel, summoned, limit > 0 && !InTown(player) && player.PlayerLife > 0, limit, Shared(player));
     }
 
     /// <summary>The player's spectres standing now, oldest first (not their own summons, nor ones waiting to re-form).</summary>
@@ -357,6 +394,7 @@ public sealed class SpectreManagerMod : IMod
             SpectreManagerProtocol.Unsummon => Unsummon(player, request.Id) ? "" : "That spectre is no longer summoned.",
             SpectreManagerProtocol.Forget => Forget(player, request.Number),
             SpectreManagerProtocol.Favorite => Favorite(player, request.Number),
+            SpectreManagerProtocol.Scope => SetScope(player, request.Value),
             _ => "",
         };
         if (message.Length > 0 && player.Commands is { } commands) await commands.Reply(message);
@@ -369,7 +407,7 @@ public sealed class SpectreManagerMod : IMod
     async Task<(string Message, uint Id)> LayCorpse(Player player, string varietyId)
     {
         if (Monsters.Find(varietyId) is not { Supported: true } variety) return ($"{varietyId} is not a monster this server can place.", 0);
-        if (InTown(player) || player.PlayerLife <= 0) return ("Spectral corpses can be laid only outside town, while alive.", 0);
+        if (InTown(player) || player.PlayerLife <= 0) return ("Spectral corpses can be spawned only outside town, while alive.", 0);
         if (Corpses.Place is null || Corpses.Stats is null || Corpses.Bodies is null)
             return ("This LocalExile version has no corpse placement this mod knows (see the Gateway log).", 0);
 
@@ -386,15 +424,15 @@ public sealed class SpectreManagerMod : IMod
         Func<bool> current = () => player.PlayerLife > 0 && ReferenceEquals(instance, player.Instance) && player.Layout.WalkableFor(at.X, at.Y, 0);
         var placed = (Task<uint>)Corpses.Place.Invoke(null, [player, variety, at, level, Corpses.Stats, current, null])!;
         uint id = await placed;
-        if (id == 0) return ($"Could not lay a {variety.Name} corpse here.", 0);
+        if (id == 0) return ($"Could not spawn a {variety.Name} corpse here.", 0);
         if (item && player.Area.Monsters.TryGetValue(id, out var corpse))
             lock (Gate)
             {
                 if (!_laid.TryGetValue(player, out var laid)) _laid[player] = laid = [];
                 laid.Add(new(varietyId, instance, corpse));
             }
-        return (item ? $"Laid a spectral {variety.Name} corpse at your feet (one stored item in use until its spectre is gone)."
-            : $"Laid a spectral {variety.Name} corpse at your feet.", id);
+        return (item ? $"Spawned a spectral {variety.Name} corpse at your feet (one stored item in use until its spectre is gone)."
+            : $"Spawned a spectral {variety.Name} corpse at your feet.", id);
     }
 
     /// <summary>The game's private corpse placement (Game.PlaceItemisedCorpse, the one corpse items use), the spectral

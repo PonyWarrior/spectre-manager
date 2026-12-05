@@ -65,47 +65,16 @@ internal sealed class NativeBridgeProtocol
         return true;
     }
 
-    public Task SendStateAsync(Player player, SpectreManagerState state)
+    // Batches count up across mod reloads (the client drops parts older than what it shows).
+    static long _batch = DateTime.UtcNow.Ticks;
+
+    /// <summary>Sends the state, in several messages when the library is too long for one.</summary>
+    public async Task SendStateAsync(Player player, SpectreManagerState state)
     {
-        var buffer = new ArrayBufferWriter<byte>(1024);
-        using (var w = new Utf8JsonWriter(buffer))
-        {
-            w.WriteStartObject();
-            w.WriteStartArray("entries");
-            foreach (var e in state.Entries)
-            {
-                w.WriteStartObject();
-                w.WriteNumber("number", e.Number);
-                w.WriteString("name", e.Name);
-                w.WriteBoolean("item", e.Item);
-                w.WriteNumber("stored", e.Stored);
-                w.WriteNumber("available", e.Available);
-                w.WriteString("model", e.Model);
-                w.WriteBoolean("favorite", e.Favorite);
-                w.WriteEndObject();
-            }
-            w.WriteEndArray();
-            w.WriteString("scope", state.Scope);
-            w.WriteString("message", state.Message);
-            w.WriteBoolean("openPanel", state.OpenPanel);
-            w.WriteStartArray("summoned");
-            foreach (var s in state.Summoned ?? [])
-            {
-                w.WriteStartObject();
-                w.WriteNumber("id", s.Id);
-                w.WriteString("name", s.Name);
-                w.WriteString("model", s.Model);
-                w.WriteNumber("number", s.Number);
-                w.WriteBoolean("favorite", s.Favorite);
-                w.WriteEndObject();
-            }
-            w.WriteEndArray();
-            w.WriteBoolean("canRaise", state.CanRaise);
-            w.WriteNumber("limit", state.Limit);
-            w.WriteEndObject();
-        }
-        return SendEnvelopeAsync(player, ModChannel, SpectreManagerProtocol.StateType,
-            Encoding.UTF8.GetString(buffer.WrittenSpan), "0x02c9 spectremanager state");
+        var parts = SpectreStateWire.Split(state, Interlocked.Increment(ref _batch));
+        foreach (var part in parts)
+            await SendEnvelopeAsync(player, ModChannel, SpectreManagerProtocol.StateType, SpectreStateWire.Json(part),
+                parts.Count == 1 ? "0x02c9 spectremanager state" : $"0x02c9 spectremanager state {part.Part + 1}/{parts.Count}").ConfigureAwait(false);
     }
 
     static SpectreManagerRequest? ParseRequest(string payloadJson)
@@ -120,7 +89,9 @@ internal sealed class NativeBridgeProtocol
                 && n.TryGetInt32(out int value) ? value : 0;
             uint Id(string name) => TryGetPropertyIgnoreCase(doc.RootElement, name, out var p) && p.ValueKind == JsonValueKind.Number
                 && p.TryGetUInt32(out uint v) ? v : 0;
-            return new SpectreManagerRequest(action.GetString()!, number, Id("id"), Id("replace"));
+            string text = TryGetPropertyIgnoreCase(doc.RootElement, "value", out var s) && s.ValueKind == JsonValueKind.String
+                ? s.GetString() ?? "" : "";
+            return new SpectreManagerRequest(action.GetString()!, number, Id("id"), Id("replace"), text);
         }
         catch (JsonException) { return null; }
     }

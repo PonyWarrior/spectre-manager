@@ -6,7 +6,7 @@ namespace LocalExile.Mods.SpectreManager.Client;
 
 /// <summary>
 /// LECE client half of <c>spectremanager</c>: a window showing the library as cards, a page at a time, with a filter.
-/// Each card shows the monster at idle, its name, a Raise button (casts the player's Raise Spectre on a corpse laid at
+/// Each card shows the monster at idle, its name, a Raise button (casts the player's Raise Spectre on a corpse spawned at
 /// their feet) and a Forget button (asks for a second click). The Summoned tab lists the spectres standing now, to
 /// unsummon them or, when Raise is clicked at the limit, to pick the one replaced. Alt+L toggles it, as does /spectres panel. The server does the work and answers with the library
 /// and a result line.
@@ -24,6 +24,8 @@ public sealed class SpectreManagerClientMod : IClientMod
     const string Parchment = "rgb( 224, 188, 146 )";
     const string Hint = "/spectres in chat";
     const int FilterButtonW = 110;
+    const int SettingsButtonW = 130; // in the title bar, left of the close button
+    const int SettingsW = 640, SettingsH = 330; // the settings popup, drawn over the cards
 
     const string MenuButtonId = "spectremanager_menu_button";
     const string MenuUiPath = "Metadata/UI/Mods/SpectreManager/MenuEntry.ui";
@@ -65,6 +67,7 @@ public sealed class SpectreManagerClientMod : IClientMod
     IClientContext? _context;
     bool _unloading;
     SpectreManagerState? _state;
+    readonly SpectreStateAssembler _parts = new();
     SpectreFilter _filter = new("");
     string _typed = ""; // the box's text, applied by Enter or Apply
     int _page;
@@ -83,6 +86,10 @@ public sealed class SpectreManagerClientMod : IClientMod
     ILabel? _scope, _hint, _pageLabel, _empty, _filterCaption, _prompt;
     ITextBox? _filterBox;
     IButton? _prev, _next, _normalTab, _itemTab, _summonTab, _filterApply, _filterReset, _cancel;
+    // The settings popup: a hidden frame inside the window (a second window fails to build in this client).
+    IUiControl? _settings;
+    IButton? _scopeCharacter, _scopeAccount;
+    bool _settingsOpen; // kept across rebuilds; closing the window closes it
     readonly IUiControl?[] _card = new IUiControl?[Cards];
     readonly ILabel?[] _name = new ILabel?[Cards];
     readonly ILabel?[] _info = new ILabel?[Cards];
@@ -148,8 +155,9 @@ public sealed class SpectreManagerClientMod : IClientMod
             () => OnGameThread(() => { if (IsOpen) Close(); else Open(); }),
             allowWhenTextInputFocused: false,
             suppressGameInput: true));
-        context.TrackDisposable(context.Net.On<SpectreManagerState>(state => OnGameThread(() =>
+        context.TrackDisposable(context.Net.On<SpectreManagerState>(part => OnGameThread(() =>
         {
+            if (_parts.Add(part) is not { } state) return;   // more parts to come
             _state = state;
             if (state.OpenPanel && !IsOpen) Open(request: false);
             else Render();
@@ -239,7 +247,7 @@ public sealed class SpectreManagerClientMod : IClientMod
         Close();
     });
 
-    void OnDisconnected(string? _) { _state = null; Close(); }
+    void OnDisconnected(string? _) { _state = null; _parts.Reset(); Close(); }
 
     void Open(bool request = true)
     {
@@ -291,6 +299,13 @@ public sealed class SpectreManagerClientMod : IClientMod
             });
         }
         if (window.Find<IButton>("close_button") is { } close) close.Clicked += () => Click(Close);
+        _settings = window.Find<IUiControl>("settings_panel");
+        window.Find<IButton>("settings_button")?.Clicked += () => Click(() => { _settingsOpen = !_settingsOpen; Render(); });
+        window.Find<IButton>("settings_done")?.Clicked += () => Click(() => { _settingsOpen = false; Render(); });
+        _scopeCharacter = window.Find<IButton>("scope_character");
+        _scopeAccount = window.Find<IButton>("scope_account");
+        _scopeCharacter?.Clicked += () => Click(() => SetScope("character"));
+        _scopeAccount?.Clicked += () => Click(() => SetScope("account"));
         _prev = window.Find<IButton>("prev_button");
         _next = window.Find<IButton>("next_button");
         if (_prev is not null) _prev.Clicked += () => Click(() => { _page--; _armedForget = 0; Render(); });
@@ -322,7 +337,7 @@ public sealed class SpectreManagerClientMod : IClientMod
             _pictures[i] = new IUiControl?[frames];
             for (int f = 0; f < frames; f++) _pictures[i][f] = window.Find<IUiControl>($"pic_{i}_{f}");
         }
-        if (request) _replacing = null; // opened afresh by the player, not rebuilt
+        if (request) { _replacing = null; _settingsOpen = false; } // opened afresh by the player, not rebuilt
         _animFrame = 0;
         _frame = window.Find<IUiControl>(SpectreManagerProtocol.PanelWindowId) ?? window; // the window is usually the frame itself
         if (_placed && _frame is not null) _frame.SetPosition(_offset.X, _offset.Y);
@@ -359,6 +374,8 @@ public sealed class SpectreManagerClientMod : IClientMod
         _scope = _hint = _pageLabel = _empty = _filterCaption = _prompt = null;
         _filterBox = null;
         _prev = _next = _normalTab = _itemTab = _summonTab = _filterApply = _filterReset = _cancel = null;
+        _settings = null;
+        _scopeCharacter = _scopeAccount = null;
         Array.Clear(_card);
         Array.Clear(_name);
         Array.Clear(_info);
@@ -518,7 +535,8 @@ public sealed class SpectreManagerClientMod : IClientMod
         }
         if (args.VirtualKey != 0x1B) return;
         args.Handled = true;
-        OnGameThread(Close);
+        // Esc closes the settings popup first, then the window.
+        OnGameThread(() => { if (_settingsOpen) { _settingsOpen = false; Render(); } else Close(); });
     }
 
     /// <summary>Left-drag on the title bar moves the window; the game does not see those clicks.</summary>
@@ -534,7 +552,8 @@ public sealed class SpectreManagerClientMod : IClientMod
                 _dragFrom = null; // in case the last release was missed
                 _filterTyping = false; // the click may focus something else (the chat box); typing sets it again
                 UiRect r = frame.Rect;
-                bool onTitle = x >= r.X && x < r.X + r.Width - Pad - TitleHeight && y >= r.Y && y < r.Y + Pad + TitleHeight;
+                // The title bar, without the Settings and close buttons at its right end.
+                bool onTitle = x >= r.X && x < r.X + r.Width - Pad - TitleHeight - 8 - SettingsButtonW && y >= r.Y && y < r.Y + Pad + TitleHeight;
                 if (!onTitle) return;
                 _dragFrom = (x - _offset.X, y - _offset.Y);
                 args.Handled = true;
@@ -631,6 +650,13 @@ public sealed class SpectreManagerClientMod : IClientMod
         }
         _armedForget = 0;
         ctx.Net.Send(new SpectreManagerRequest(SpectreManagerProtocol.Forget, number));
+    }
+
+    /// <summary>The settings popup's library choice: this character's own, or shared by the account's characters in the league.</summary>
+    void SetScope(string scope)
+    {
+        if (_context is not { } ctx || _state is null) return;
+        ctx.Net.Send(new SpectreManagerRequest(SpectreManagerProtocol.Scope, Value: scope));
     }
 
     void FavoriteRow(int row)
@@ -742,7 +768,13 @@ public sealed class SpectreManagerClientMod : IClientMod
         if (_prev is not null) _prev.IsEnabled = _page > 0;
         if (_next is not null) _next.IsEnabled = _page < pages - 1;
         Set(_hint, Hint);
+        _settings?.Visible = _settingsOpen;
+        bool shared = _state is { Shared: true };
+        if (_scopeCharacter is not null) _scopeCharacter.Text = Choice("This character only", !shared);
+        if (_scopeAccount is not null) _scopeAccount.Text = Choice("All characters (account, this league)", shared);
     }
+
+    static string Choice(string text, bool selected) => selected ? $"> {text} <" : text;
 
     static string Tab(string name, string count, bool selected) => selected ? $"> {name} ({count}) <" : $"{name} ({count})";
 
@@ -796,6 +828,7 @@ public sealed class SpectreManagerClientMod : IClientMod
         sb.AppendLine("\t\tmouse_enabled = true;");
         sb.AppendLine("\t\tbackground = \"Art/2DArt/UIImages/Common/ButtonCloseNormal\", stretch;");
         sb.AppendLine("\tend");
+        Button(sb, "\t", "settings_button", Width - Pad - titleH - 8 - SettingsButtonW, y, SettingsButtonW, titleH, "Settings");
         y += titleH;
         // Action results go to chat; this line holds the scope and the chat hint.
         Label(sb, "\t", "scope_label", Pad, y, Inner / 2, lineH, "MiddleLeft", "Fonts.Small", Parchment);
@@ -882,8 +915,45 @@ public sealed class SpectreManagerClientMod : IClientMod
         Button(sb, "\t", "prev_button", px, y, pageButtonW, footerH, "Previous");
         Label(sb, "\t", "page_label", px + pageButtonW + spacing, y, pageLabelW, footerH, "MiddleCentre", "Fonts.SmallNormalSC", Parchment);
         Button(sb, "\t", "next_button", px + pageButtonW + spacing + pageLabelW + spacing, y, pageButtonW, footerH, "Next");
+        SettingsMarkup(sb, (Width - SettingsW) / 2, Pad + titleH + lineH + 8 + tabH + 8);
         sb.AppendLine("end");
         return sb.ToString();
+    }
+
+    /// <summary>The settings popup: declared last so it draws over the cards; hidden until the Settings button.</summary>
+    static void SettingsMarkup(StringBuilder sb, int x, int y)
+    {
+        const int pad = 24, optionH = 44, doneW = 140;
+        const int inner = SettingsW - (2 * pad);
+        sb.AppendLine("\tbegin Frame");
+        sb.AppendLine("\t\tid = settings_panel;");
+        sb.AppendLine($"\t\tlocation = {x}, {y};");
+        sb.AppendLine($"\t\tsize = {SettingsW}, {SettingsH};");
+        sb.AppendLine("\t\tvisible = false;");
+        sb.AppendLine("\t\tmouse_enabled = true;");
+        sb.AppendLine("\t\tbackground_colour = argb( 245, 22, 12, 6 );");
+        // A thin gold edge, as four strips.
+        foreach (var (ex, ey, ew, eh) in new[] { (0, 0, SettingsW, 2), (0, SettingsH - 2, SettingsW, 2), (0, 0, 2, SettingsH), (SettingsW - 2, 0, 2, SettingsH) })
+        {
+            sb.AppendLine("\t\tbegin Frame");
+            sb.AppendLine($"\t\t\tlocation = {ex}, {ey};");
+            sb.AppendLine($"\t\t\tsize = {ew}, {eh};");
+            sb.AppendLine("\t\t\tbackground_colour = argb( 255, 150, 110, 60 );");
+            sb.AppendLine("\t\tend");
+        }
+        int sy = 14;
+        Label(sb, "\t\t", "settings_title", pad, sy, inner, 34, "MiddleCentre", "Fonts.NormalSC", Gold, "Settings");
+        sy += 44;
+        Label(sb, "\t\t", "settings_scope_caption", pad, sy, inner, 28, "MiddleLeft", "Fonts.SmallNormalSC", Gold, "Spectre library");
+        sy += 32;
+        Button(sb, "\t\t", "scope_character", pad, sy, inner, optionH, "This character only");
+        sy += optionH + 8;
+        Button(sb, "\t\t", "scope_account", pad, sy, inner, optionH, "All characters (account, this league)");
+        sy += optionH + 8;
+        Label(sb, "\t\t", "settings_scope_note", pad, sy, inner, 44, "MiddleLeft", "Fonts.Small", Parchment,
+            "Each library keeps its own spectres; switching back shows the other again.");
+        Button(sb, "\t\t", "settings_done", (SettingsW - doneW) / 2, SettingsH - pad - 40, doneW, 40, "Close");
+        sb.AppendLine("\tend");
     }
 
     static void Button(StringBuilder sb, string indent, string id, int x, int y, int w, int h, string text)

@@ -28,6 +28,12 @@ box filters them (Enter or Apply, regex). At your spectre limit, Raise asks whic
 Cancel). The **Settings** button chooses the library (see below). Summoned cards have a favorite star and an **Unsummon** button. Without it the chat commands do everything
 except raising and unsummoning.
 
+![The Spectres tab](docs/spectres.png)
+
+![The Corpse items tab](docs/corpse-items.png)
+
+![The Summoned tab](docs/summoned.png)
+
 | Setting | Default | |
 |---|---|---|
 | `scope` | `character` | `character`: each character has its own library; `account`: one library for the account's characters in the same league. A character's own choice (window Settings or `/spectres scope`) wins over it; each library keeps its spectres when switching, and a character's stored corpse items are shared while it uses the account library, then go back with it to its own |

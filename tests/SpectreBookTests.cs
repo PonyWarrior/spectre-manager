@@ -10,7 +10,8 @@ internal static class SpectreManagerTestRunner
             SpectreBookTests.Run();
             SpectreFilterTests.Run();
             SpectreScaleTests.Run();
-            Console.WriteLine("Spectre Manager library, stored items, favorites, messages and filter checks passed.");
+            StatWordingTests.Run();
+            Console.WriteLine("Spectre Manager library, stored items, favorites, messages, filter and stat wording checks passed.");
             return 0;
         }
         catch (Exception error)

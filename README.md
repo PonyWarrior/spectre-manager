@@ -21,6 +21,8 @@ replaces.
   is gone.
 - **Window** (**Alt+L** or the game menu): animated cards, twelve per page, with Spectres, Corpse items and Summoned
   tabs, a filter (words or regex), favorites, Raise, Forget and Unsummon.
+- **Info window**: each card's info button shows that spectre's Stats (Base: the monster at its level; Summoned: with
+  your gem, supports, passives, gear and auras), Skills and Modifiers.
 - **Per character or per account**: share one library between the account's characters in the same league, or keep
   one per character.
 - **Chat commands**: everything except raising and unsummoning also works without the window.
@@ -51,7 +53,7 @@ replaces.
 
 | | Version |
 |---|---|
-| LocalExile | v0.7.2-beta |
+| LocalExile | newer than v0.7.3-beta (needs [#1937](https://github.com/LocalExile/LocalExile/pull/1937)) |
 | Window (optional) | [LocalExile Client Extender](https://github.com/LocalExile/LocalExile-ClientExtender) 1.3.0, client 3.29.3d |
 
 ## Install
@@ -75,8 +77,6 @@ dotnet run --project tests\SpectreManager.Tests.csproj -p:LocalExileRoot=<LocalE
 
 ## Notes
 
-- Spawning corpses and unsummoning use LocalExile internals through reflection, until LocalExile offers a public way.
-  If an update breaks this, `/spectres <number>` says so.
 - Libraries saved by earlier versions (called Spectre Library) move over automatically.
 - Also listed in [LocalExile-Mods](https://github.com/LocalExile/LocalExile-Mods).
 

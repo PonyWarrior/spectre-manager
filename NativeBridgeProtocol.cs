@@ -93,9 +93,9 @@ internal sealed class NativeBridgeProtocol
                 && n.TryGetInt32(out int value) ? value : 0;
             uint Id(string name) => TryGetPropertyIgnoreCase(doc.RootElement, name, out var p) && p.ValueKind == JsonValueKind.Number
                 && p.TryGetUInt32(out uint v) ? v : 0;
-            string text = TryGetPropertyIgnoreCase(doc.RootElement, "value", out var s) && s.ValueKind == JsonValueKind.String
+            string Text(string name) => TryGetPropertyIgnoreCase(doc.RootElement, name, out var s) && s.ValueKind == JsonValueKind.String
                 ? s.GetString() ?? "" : "";
-            return new SpectreManagerRequest(action.GetString()!, number, Id("id"), Id("replace"), text);
+            return new SpectreManagerRequest(action.GetString()!, number, Id("id"), Id("replace"), Text("value"), Text("variety"));
         }
         catch (JsonException) { return null; }
     }

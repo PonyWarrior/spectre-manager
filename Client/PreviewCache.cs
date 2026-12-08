@@ -30,6 +30,7 @@ sealed class PreviewCache : IDisposable
     readonly object _gate = new();
     readonly Queue<(string Key, string Model)> _queue = new();
     bool _working;
+    bool _noDecoderLogged; // worker only
     volatile bool _disposed;
 
     /// <summary>Raised on the game thread when a model's preview is ready (or known to be missing).</summary>
@@ -92,13 +93,35 @@ sealed class PreviewCache : IDisposable
         var frames = ReadCached(dir);
         if (frames.Count > 0) return frames;
 
+        // Animation tracks are Oodle-packed: without the game's decoder nothing new is drawn (and nothing marked failed).
+        IFileOverlayService gameFiles = _ctx.Game.Files;
+        if (!gameFiles.CanDecompressOodle())
+        {
+            if (!_noDecoderLogged)
+            {
+                _noDecoderLogged = true;
+                _ctx.Logger.Warn("Previews: the game's decompressor is unavailable through the client extender (missing, or turned off after an error); new cards show no picture.");
+            }
+            return [];
+        }
+
         long start = Environment.TickCount64;
         var log = new List<string>();
         List<Image> images;
         try
         {
-            var files = new GameFiles(path => _ctx.Game.Files.ReadStockGameFile(path));
+            var files = new GameFiles(gameFiles.ReadStockGameFile, (packed, output) =>
+            {
+                try { gameFiles.DecompressOodle(packed, output); }
+                catch (Exception e) when (e is InvalidOperationException or NotSupportedException) { throw new DecoderUnavailable(e); }
+            });
             images = MonsterRenderer.Render(files, model, Size, FrameCount, log);
+        }
+        catch (DecoderUnavailable e)
+        {
+            // The decoder faulted (LECE then turns it off) or had no memory: not this model's fault, try again next start.
+            _ctx.Logger.Warn($"Preview of {model} could not be drawn: {e.Message}");
+            return [];
         }
         catch (Exception e)
         {
@@ -159,3 +182,6 @@ sealed class PreviewCache : IDisposable
         _pending.Clear();
     }
 }
+
+/// <summary>The game's decoder could not run (faulted or out of memory): the model itself is fine.</summary>
+sealed class DecoderUnavailable(Exception inner) : Exception(inner.Message, inner);

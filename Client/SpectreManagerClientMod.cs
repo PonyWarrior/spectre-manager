@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using LocalExile.Client.Sdk;
 using LocalExile.Client.Sdk.Engine;
@@ -22,7 +23,8 @@ public sealed class SpectreManagerClientMod : IClientMod
     const int FrameMs = 83; // the idle loop's 16 frames at 12 per second
     const string Gold = "rgb( 244, 192, 118 )";
     const string Parchment = "rgb( 224, 188, 146 )";
-    const string Hint = "/spectres in chat";
+    // Without the game's decoder (LECE 1.6.0 DecompressOodle) new cards get no picture: say so where the chat hint goes.
+    string Hint => _context?.Game.Files.CanDecompressOodle() == false ? "No new previews (see log)" : "/spectres in chat";
     const int FilterButtonW = 110;
     const int SettingsButtonW = 130; // in the title bar, left of the close button
     const int SettingsW = 640, SettingsH = 330; // the settings popup, drawn over the cards
@@ -53,10 +55,11 @@ public sealed class SpectreManagerClientMod : IClientMod
         end
         """;
     // The game reads UIImages names at client start, before mods load: our names (SpectreManagerMenu<State>) only exist
-    // when Client/Mods/spectremanager/client/Art/UIImages1.txt is there, which LECE serves from the first frame.
+    // when Art/UIImages1.txt is in the mod's files/ folder: LECE serves Mods/<id>/files (or client) from the first frame,
+    // whatever payloadDir says, so a source build's client-assets/ would be too late.
     // That file is the player's own stock list plus our lines, written on first run (we can't ship a game file), so the
-    // icon shows from the next client start. The texture (client/Art/Textures/...) is our own drawing and ships with the mod.
-    const string MenuImagesFile = "client/Art/UIImages1.txt";
+    // icon shows from the next client start. The texture (client-assets/Art/Textures/...) is our own drawing and ships with the mod.
+    const string MenuImagesFile = "Art/UIImages1.txt";
     const string MenuTexture = "Art/Textures/Interface/2D/2DArt/UIImages/Mods/SpectreManager/MenuEntry.dds";
     static readonly (string Name, int X1, int Y1, int X2, int Y2)[] MenuImages =
     [
@@ -76,7 +79,7 @@ public sealed class SpectreManagerClientMod : IClientMod
     const int SpectresTab = 0, ItemsTab = 1, SummonedTab = 2;
     int _tab; // spectres raised from ordinary corpses, from corpse items, or the ones summoned now
     // Raise at the limit: the library number waiting for the player to pick the summoned spectre it replaces.
-    (int Number, string Name, int Tab)? _replacing;
+    (int Number, string Name, int Tab, string Variety)? _replacing;
 
     IUiWindow? _window;
     IUiControl? _menuButton;
@@ -507,7 +510,9 @@ public sealed class SpectreManagerClientMod : IClientMod
     void Rebuild()
     {
         if (!IsOpen) return;
+        var (settingsOpen, detailOpen, detail) = (_settingsOpen, _detailOpen, _detail); // Close() closes the popups
         Close();
+        (_settingsOpen, _detailOpen, _detail) = (settingsOpen, detailOpen, detail);
         Open(request: false);
     }
 
@@ -585,8 +590,7 @@ public sealed class SpectreManagerClientMod : IClientMod
     /// <summary>True when this start already serves our image names; otherwise writes them for the next start.</summary>
     static bool PrepareMenuImages(IClientContext ctx)
     {
-        string path = Path.Combine(ctx.ModDirectory, MenuImagesFile);
-        if (File.Exists(path)) return true;
+        string path = Path.Combine(ctx.ModDirectory, "files", MenuImagesFile);
         try
         {
             if (ctx.Game.Files.ReadStockGameFile("Art/UIImages1.txt") is not { Length: > 0 } stock)
@@ -598,13 +602,23 @@ public sealed class SpectreManagerClientMod : IClientMod
             var text = new StringBuilder(Encoding.Unicode.GetString(stock).TrimEnd('\r', '\n')).Append('\n');
             foreach (var (name, x1, y1, x2, y2) in MenuImages)
                 text.Append($"\"Art/2DArt/UIImages/InGame/{name}\" \"{MenuTexture}\" {x1} {y1} {x2} {y2}\n");
+            byte[] wanted = Encoding.Unicode.GetBytes(text.ToString());
+            // Rewrite a copy that is truncated or taken from another game build. The game read the list at its start,
+            // so a copy written since then (first start, then a reload of this mod) is not served yet.
+            if (File.Exists(path) && File.ReadAllBytes(path).AsSpan().SequenceEqual(wanted))
+            {
+                using var self = Process.GetCurrentProcess();
+                return File.GetLastWriteTimeUtc(path) < self.StartTime.ToUniversalTime();
+            }
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllBytes(path, Encoding.Unicode.GetBytes(text.ToString()));
+            File.WriteAllBytes(path + ".tmp", wanted);
+            File.Move(path + ".tmp", path, overwrite: true);
             ctx.Logger.Info("Menu art: image names written; the icon shows from the next client start.");
         }
         catch (Exception e)
         {
-            ctx.Logger.Warn($"Menu art: could not write {MenuImagesFile}: {e.Message}");
+            ctx.Logger.Warn($"Menu art: could not check or write {MenuImagesFile}: {e.Message}");
+            try { File.Delete(path + ".tmp"); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
         return false;
     }
@@ -682,19 +696,15 @@ public sealed class SpectreManagerClientMod : IClientMod
                 args.Handled = true;
                 break;
             case InputEventKind.Move when _dragFrom is { } from:
-                // The release can arrive without its button (or not at all once handled), so ask Windows directly.
-                if ((GetAsyncKeyState(0x01) & 0x8000) == 0) { _dragFrom = null; break; }
                 _offset = (x - from.X, y - from.Y);
                 frame.SetPosition(_offset.X, _offset.Y);
                 break;
+            // Any release ends the drag (it can arrive without its button); a missed one ends at the next click.
             case InputEventKind.Up when _dragFrom is not null:
                 _dragFrom = null;
                 break;
         }
     }
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    static extern short GetAsyncKeyState(int virtualKey);
 
     /// <summary>Filters the cards now; a rebuild for their pictures follows even while the box keeps the focus.</summary>
     void ApplyFilter(string text)
@@ -734,7 +744,7 @@ public sealed class SpectreManagerClientMod : IClientMod
             _replacing = null;
             _tab = r.Tab;
             Render(); // refills the cards for the library tab, _shownSummon included: send the id read before
-            ctx.Net.Send(new SpectreManagerRequest(SpectreManagerProtocol.Raise, r.Number, Replace: replace));
+            ctx.Net.Send(new SpectreManagerRequest(SpectreManagerProtocol.Raise, r.Number, Replace: replace, Variety: r.Variety));
             return;
         }
         int number = _shown[row];
@@ -743,13 +753,13 @@ public sealed class SpectreManagerClientMod : IClientMod
         if (state.Limit > 0 && (state.Summoned?.Count ?? 0) >= state.Limit)
         {
             string name = state.Entries.FirstOrDefault(e => e.Number == number)?.Name ?? "the spectre";
-            _replacing = (number, name, _tab);
+            _replacing = (number, name, _tab, VarietyOf(number));
             _tab = SummonedTab;
             _page = 0;
             Render();
             return;
         }
-        ctx.Net.Send(new SpectreManagerRequest(SpectreManagerProtocol.Raise, number));
+        ctx.Net.Send(new SpectreManagerRequest(SpectreManagerProtocol.Raise, number, Variety: VarietyOf(number)));
     }
 
     /// <summary>The full-width red button of the Summoned tab.</summary>
@@ -772,8 +782,12 @@ public sealed class SpectreManagerClientMod : IClientMod
             return;
         }
         _armedForget = 0;
-        ctx.Net.Send(new SpectreManagerRequest(SpectreManagerProtocol.Forget, number));
+        ctx.Net.Send(new SpectreManagerRequest(SpectreManagerProtocol.Forget, number, Variety: VarietyOf(number)));
     }
+
+    /// <summary>The monster type of the card numbered <paramref name="number"/>: the server finds that spectre by it, even
+    /// when the library was reordered since this page was drawn.</summary>
+    string VarietyOf(int number) => _state?.Entries.FirstOrDefault(e => e.Number == number)?.Variety ?? "";
 
     /// <summary>The settings popup's library choice: this character's own, or shared by the account's characters in the league.</summary>
     void SetScope(string scope)
@@ -794,7 +808,7 @@ public sealed class SpectreManagerClientMod : IClientMod
         _detailTab = _detailPage = 0;
         _settingsOpen = false;
         Render();
-        ctx.Net.Send(new SpectreManagerRequest(SpectreManagerProtocol.Info, number, Id: summon));
+        ctx.Net.Send(new SpectreManagerRequest(SpectreManagerProtocol.Info, number, Id: summon, Variety: VarietyOf(number)));
     }
 
     void CloseDetail()
@@ -846,7 +860,7 @@ public sealed class SpectreManagerClientMod : IClientMod
     {
         if (_shown[row] == 0 || _context is not { } ctx) return;
         _armedForget = 0;
-        ctx.Net.Send(new SpectreManagerRequest(SpectreManagerProtocol.Favorite, _shown[row]));
+        ctx.Net.Send(new SpectreManagerRequest(SpectreManagerProtocol.Favorite, _shown[row], Variety: VarietyOf(_shown[row])));
     }
 
     /// <summary>The current tab's entries matching the filter, and the cards of the current page (page clamped).</summary>
@@ -1016,7 +1030,7 @@ public sealed class SpectreManagerClientMod : IClientMod
         y += titleH;
         // Action results go to chat; this line holds the scope and the chat hint.
         Label(sb, "\t", "scope_label", Pad, y, Inner / 2, lineH, "MiddleLeft", "Fonts.Small", Parchment);
-        Label(sb, "\t", "hint_label", Pad + (Inner / 2), y, Inner / 2, lineH, "MiddleRight", "Fonts.Small", "rgb( 194, 168, 138 )", Hint);
+        Label(sb, "\t", "hint_label", Pad + (Inner / 2), y, Inner / 2, lineH, "MiddleRight", "Fonts.Small", "rgb( 194, 168, 138 )", "/spectres in chat"); // Render sets the real text
         y += lineH + 8;
         const int tabW = (Inner - 20) / 3;
         Button(sb, "\t", "tab_normal", Pad, y, tabW, tabH, "Spectres");

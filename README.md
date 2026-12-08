@@ -54,7 +54,7 @@ replaces.
 | | Version |
 |---|---|
 | LocalExile | newer than v0.7.3-beta (needs [#1937](https://github.com/LocalExile/LocalExile/pull/1937)) |
-| Window (optional) | [LocalExile Client Extender](https://github.com/LocalExile/LocalExile-ClientExtender) 1.3.0, client 3.29.3d |
+| Window (optional) | [LocalExile Client Extender](https://github.com/LocalExile/LocalExile-ClientExtender) 1.6.0 or newer, client 3.29.3d |
 
 ## Install
 
@@ -78,7 +78,16 @@ dotnet run --project tests\SpectreManager.Tests.csproj -p:LocalExileRoot=<LocalE
 ## Notes
 
 - Libraries saved by earlier versions (called Spectre Library) move over automatically.
-- Also listed in [LocalExile-Mods](https://github.com/LocalExile/LocalExile-Mods).
+- Also submitted to [LocalExile-Mods](https://github.com/LocalExile/LocalExile-Mods) (LocalExile/LocalExile-Mods#127).
+- What the client half writes, all in its own folder (`Client\Mods\spectremanager\`, deleted with it):
+  - `cache\previews\<hash of the model path>\f_NN.dds` (+ `.dds.header`): the card animations, rendered on your
+    machine from your own game files the first time a card shows (a `failed.txt` there marks a model that could not be
+    drawn). The animations are read with the game's own decompressor through LECE 1.6.0; on an older client extender new
+    cards have no picture and the window says `No new previews`.
+  - `files\Art\UIImages1.txt`: the game's own list of UI images, copied from your install with the menu icon's six
+    names added, so the menu entry can show its icon from the second start. It is refreshed when the game's list changes.
+    LECE serves this file even when the mod is turned off; delete it before you switch to another game client build.
+    Another mod that also replaces `Art/UIImages1.txt` would conflict with it (one of the two wins).
 
 ## Credits
 

@@ -20,7 +20,8 @@ replaces.
 - **Corpse items keep their cost**: each stored item gives one spectre at a time. It is free again once that spectre
   is gone.
 - **Window** (**Alt+L** or the game menu): animated cards, twelve per page, with Spectres, Corpse items and Summoned
-  tabs, a filter (words or regex), favorites, Raise, Forget and Unsummon.
+  tabs, a filter (words or regex), favorites, Raise, Forget and Unsummon. It opens only in game, and not while the
+  game's pause menu is shown. When the mod is turned on in game, the menu entry appears after the next character select.
 - **Info window**: each card's info button shows that spectre's Stats (Base: the monster at its level; Summoned: with
   your gem, supports, passives, gear and auras), Skills and Modifiers.
 - **Per character or per account**: share one library between the account's characters in the same league, or keep
@@ -54,7 +55,7 @@ replaces.
 | | Version |
 |---|---|
 | LocalExile | newer than v0.7.3-beta (needs [#1937](https://github.com/LocalExile/LocalExile/pull/1937)) |
-| Window (optional) | [LocalExile Client Extender](https://github.com/LocalExile/LocalExile-ClientExtender) 1.6.0 or newer, client 3.29.3d |
+| Window (optional) | [LocalExile Client Extender](https://github.com/LocalExile/LocalExile-ClientExtender) 1.6.11 or newer, client 3.29.3d |
 
 ## Install
 

@@ -9,7 +9,7 @@
     <LocalExileRoot Condition="'$(LocalExileRoot)' == ''">$(MSBuildThisFileDirectory)..\..\LocalExile\</LocalExileRoot>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../SpectreManager.csproj" />
+    <ProjectReference Include="../mods/spectremanager/Server/SpectreManager.csproj" />
     <ProjectReference Include="$(LocalExileRoot)src/GameServer.Gateway/GameServer.Gateway.csproj" />
   </ItemGroup>
 </Project>

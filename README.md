@@ -59,11 +59,25 @@ replaces.
 
 ## Install
 
-From this folder (`<LocalExile>` is your LocalExile checkout, default `..\LocalExile`):
+The mod lives in [`mods/spectremanager/`](mods/spectremanager/) (its own [README](mods/spectremanager/README.md)), in
+the same layout as [LocalExile-Mods](https://github.com/LocalExile/LocalExile-Mods), and this repository has a
+`mods.json` index, so Waypoint can install it:
+
+1. Waypoint, **Mods** > **Browse**, add the repository `PonyWarrior/spectre-manager`, then **Refresh**.
+2. Install **Spectre Manager**. Waypoint puts the source in `<LocalExile>\Mods\Source\spectremanager\` and builds it
+   (the server half needs a LocalExile checkout with the `Server/` mod layout; the client half needs LECE installed).
+
+<!-- mods-table:start -->
+| Mod | What it does |
+|---|---|
+| [spectremanager](mods/spectremanager/) | Remembers every spectre you raise, corpse-item spectres included, and raises, replaces or unsummons them from a window (Alt+L, needs LECE) or with /spectres in chat. |
+<!-- mods-table:end -->
+
+By hand, from this folder (`<LocalExile>` is your LocalExile checkout, default `..\LocalExile`):
 
 ```
-dotnet build SpectreManager.csproj -p:LocalExileRoot=<LocalExile>
-dotnet build Client\SpectreManager.Client.csproj -p:LocalExileRoot=<LocalExile>
+dotnet build mods\spectremanager\Server\SpectreManager.csproj -p:LocalExileRoot=<LocalExile>
+dotnet build mods\spectremanager\Client\SpectreManager.Client.csproj -p:LocalExileRoot=<LocalExile>
 ```
 
 - **Server half** → `<LocalExile>\Mods\Binaries\spectremanager\`. A running Gateway loads it.
@@ -80,6 +94,8 @@ dotnet run --project tests\SpectreManager.Tests.csproj -p:LocalExileRoot=<LocalE
 
 - Libraries saved by earlier versions (called Spectre Library) move over automatically.
 - Also submitted to [LocalExile-Mods](https://github.com/LocalExile/LocalExile-Mods) (LocalExile/LocalExile-Mods#127).
+  `mods/spectremanager/` is kept identical to that submission, so its README and file comments speak of LocalExile-Mods
+  as "this repository".
 - What the client half writes, all in its own folder (`Client\Mods\spectremanager\`, deleted with it):
   - `cache\previews\<hash of the model path>\f_NN.dds` (+ `.dds.header`): the card animations, rendered on your
     machine from your own game files the first time a card shows (a `failed.txt` there marks a model that could not be
@@ -92,15 +108,17 @@ dotnet run --project tests\SpectreManager.Tests.csproj -p:LocalExileRoot=<LocalE
 
 ## Credits
 
-- [bcdec](https://github.com/iOrange/bcdec) (MIT / Unlicense): BC7 decoding in `Client/Preview/Bc7*.cs`.
-- [poe_data_tools](https://github.com/adamthedash/poe_data_tools) (Apache 2.0): `.smd` and `.ast` layouts in
-  `Client/Preview/Formats.cs`.
-- The deathrecap mod in [LocalExile-Mods](https://github.com/LocalExile/LocalExile-Mods) (Apache 2.0, see
-  `LICENSES/Apache-2.0.txt`): `NativeBridgeProtocol.cs`, `Directory.Build.props` and
-  `Client/SpectreManager.Client.csproj` are adapted from it.
+- [bcdec](https://github.com/iOrange/bcdec) (MIT / Unlicense): BC7 decoding in
+  `mods/spectremanager/Client/Preview/Bc7*.cs`.
+- [poe_data_tools](https://github.com/adamthedash/poe_data_tools) (Apache 2.0, see `LICENSES/Apache-2.0.txt`): `.smd`
+  and `.ast` layouts in `mods/spectremanager/Client/Preview/Formats.cs`.
+- [LocalExile-Mods](https://github.com/LocalExile/LocalExile-Mods) (Apache 2.0, see `LICENSES/Apache-2.0.txt`):
+  `mods/Directory.Build.props` is its build file, and `mods/spectremanager/Server/NativeBridgeProtocol.cs` and
+  `mods/spectremanager/Client/SpectreManager.Client.csproj` are adapted from its deathrecap mod.
 - The menu icon is drawn for this mod. Monster previews are rendered on your machine from your own game files; no game
   files are included.
 
 ## License
 
-MIT (see `LICENSE`), except the files adapted from deathrecap, which stay under Apache 2.0.
+MIT (see `LICENSE`), except the files from or adapted from LocalExile-Mods and poe_data_tools (above), which stay under
+Apache 2.0.

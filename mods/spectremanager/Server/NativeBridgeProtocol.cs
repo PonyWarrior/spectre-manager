@@ -1,4 +1,4 @@
-// Adapted from the deathrecap mod in LocalExile-Mods (Apache License 2.0, LICENSES/Apache-2.0.txt): renamed and trimmed to this mod's messages.
+// Adapted from the deathrecap mod in this repository (Apache License 2.0, see LICENSE at the repository root): renamed and trimmed to this mod's messages.
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Concurrent;

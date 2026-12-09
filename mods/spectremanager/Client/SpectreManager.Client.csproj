@@ -1,11 +1,10 @@
 <Project>
-  <!-- LECE client half for spectremanager: builds spectremanager.Client.dll. Adapted from the deathrecap mod in
-       LocalExile-Mods (Apache License 2.0, LICENSES/Apache-2.0.txt).
+  <!-- LECE client half for spectremanager: builds spectremanager.Client.dll (as deathrecap's).
        Resolves LocalExile.Client.Sdk from:
          1. NativeModsRoot (a LocalExile-ClientExtender checkout)
          2. ClientSdkFeed (a folder holding LocalExile.Client.Sdk.1.6.11.nupkg)
-         3. Client/nativemods-host/LocalExile.Client.Sdk.dll of the LocalExile checkout given as LocalExileRoot (LECE installed)
-       With none present, restore and build do nothing. -->
+         3. LocalExile's Client/nativemods-host/LocalExile.Client.Sdk.dll (when present in this workspace)
+       With none present, restore and build do nothing so building every project under Mods/Source never fails. -->
   <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
 
   <PropertyGroup>
@@ -19,9 +18,10 @@
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <GenerateDependencyFile>false</GenerateDependencyFile>
 
+    <NativeModsRoot Condition="'$(NativeModsRoot)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\..\..\NativeMods\src\LocalExile.Client.Sdk\LocalExile.Client.Sdk.csproj')">$(MSBuildThisFileDirectory)..\..\..\..\NativeMods\</NativeModsRoot>
     <NativeModsDir Condition="'$(NativeModsRoot)' != ''">$([MSBuild]::EnsureTrailingSlash('$(NativeModsRoot)'))</NativeModsDir>
     <_SdkProjectPath Condition="'$(NativeModsDir)' != ''">$(NativeModsDir)src\LocalExile.Client.Sdk\LocalExile.Client.Sdk.csproj</_SdkProjectPath>
-    <_LocalHostSdkPath Condition="'$(LocalExileRoot)' != ''">$([MSBuild]::EnsureTrailingSlash('$(LocalExileRoot)'))Client\nativemods-host\LocalExile.Client.Sdk.dll</_LocalHostSdkPath>
+    <_LocalHostSdkPath>$(MSBuildThisFileDirectory)..\..\..\..\Client\nativemods-host\LocalExile.Client.Sdk.dll</_LocalHostSdkPath>
 
     <_ClientSdk Condition="'$(_SdkProjectPath)' != '' and Exists('$(_SdkProjectPath)')">project</_ClientSdk>
     <_ClientSdk Condition="'$(_ClientSdk)' == '' and '$(ClientSdkFeed)' != ''">package</_ClientSdk>
@@ -32,6 +32,7 @@
 
     <OutputPath Condition="'$(ModClientOutput)' != ''">$(ModClientOutput)</OutputPath>
     <OutputPath Condition="'$(ModClientOutput)' == '' and '$(LocalExileRoot)' != '' and '$(_ClientSdk)' != ''">$([MSBuild]::EnsureTrailingSlash('$(LocalExileRoot)'))Client\Mods\spectremanager\</OutputPath>
+    <OutputPath Condition="'$(ModClientOutput)' == '' and '$(LocalExileRoot)' == '' and '$(_ClientSdk)' == 'hostdll'">$(MSBuildThisFileDirectory)..\..\..\..\Client\Mods\spectremanager\</OutputPath>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(_ClientSdk)' != ''">

@@ -10,6 +10,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../mods/spectremanager/Server/SpectreManager.csproj" />
+    <!-- Client sources without the LECE SDK: the game-file parsers. -->
+    <Compile Include="../mods/spectremanager/Client/Preview/*.cs" LinkBase="Preview" />
     <ProjectReference Include="$(LocalExileRoot)src/GameServer.Gateway/GameServer.Gateway.csproj" />
   </ItemGroup>
 </Project>

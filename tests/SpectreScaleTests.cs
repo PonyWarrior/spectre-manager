@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using LocalExile.Mods.SpectreManager;
+using LocalExile.Mods.SpectreManager.Client;
 
 /// <summary>Big libraries, many characters on one account, damaged saves, odd names, long messages and slow filters.</summary>
 internal static class SpectreScaleTests
@@ -134,11 +135,7 @@ internal static class SpectreScaleTests
                 {
                     case 0:   // library choice flips
                         if (isShared) SpectreBook.Leave(data, account, name);
-                        else
-                        {
-                            SpectreBook.CarryOver(data);
-                            SpectreBook.Join(data, account, name, IsItem);
-                        }
+                        else SpectreBook.Join(data, account, name, IsItem);
                         characters[c].Shared = !isShared;
                         break;
                     case 1:   // raised from a real item
@@ -210,7 +207,7 @@ internal static class SpectreScaleTests
             Assert.True(count > 300 || parts.Count == 1, $"{count} entries: a short library is one message");
 
             var whole = Reassemble(new SpectreStateAssembler(), parts);
-            Assert.True(whole is not null, $"{count} entries: reassembled");
+            Assert.True(whole is not null, $"{count} entries: reassembled ({parts.Count} parts)");
             Assert.True(whole!.Entries.SequenceEqual(state.Entries), $"{count} entries: same entries in the same order");
             Assert.Equal(state.Scope, whole.Scope, "other fields kept");
             Assert.Equal(20, whole.Summoned!.Count, "summoned kept");

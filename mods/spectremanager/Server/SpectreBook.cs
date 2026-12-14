@@ -6,25 +6,11 @@ namespace LocalExile.Mods.SpectreManager;
 /// <summary>The library's saved text and its rules, apart from the game.</summary>
 public static class SpectreBook
 {
-    // Saves from before the rename (the mod was Spectre Library, keys spectrelibrary.*) move to the new keys once.
-    static readonly string[] OldKeys = ["spectres", "imported", "imported.account", "items", "favorites"];
-
-    public static void CarryOver(ISavedData data)
-    {
-        foreach (string name in OldKeys)
-        {
-            string old = "spectrelibrary." + name;
-            if (data.Get(old) is not { } value) continue;
-            data.Change("spectremanager." + name, now => now ?? value);
-            data.Remove(old);
-        }
-    }
-
     /// <summary>A saved list of monster types; empty when absent or not valid.</summary>
     public static List<string> Read(string? json)
     {
         if (json is null) return [];
-        try { return [.. (JsonSerializer.Deserialize<List<string?>>(json) ?? []).OfType<string>()]; }
+        try { return [.. (JsonSerializer.Deserialize<List<string?>>(json) ?? []).OfType<string>().Where(v => v.Length is > 0 and <= 1024).Distinct(StringComparer.Ordinal)]; }
         catch (JsonException) { return []; }
     }
 
@@ -68,14 +54,18 @@ public static class SpectreBook
     public static Dictionary<string, int>? ReadStored(string? json)
     {
         if (json is null) return null;
-        try { return JsonSerializer.Deserialize<Dictionary<string, int>>(json) ?? []; }
+        try
+        {
+            var counts = JsonSerializer.Deserialize<Dictionary<string, int>>(json) ?? [];
+            return counts.Where(k => k.Value > 0).ToDictionary(k => k.Key, k => k.Value);
+        }
         catch (JsonException) { return []; }
     }
 
     /// <summary>The stored items with <paramref name="delta"/> more of a type, never below 0; a type at 0 is dropped.</summary>
     public static string ChangeStored(Dictionary<string, int> stored, string variety, int delta)
     {
-        int count = Math.Max(0, stored.GetValueOrDefault(variety) + delta);
+        int count = (int)Math.Clamp((long)stored.GetValueOrDefault(variety) + delta, 0, int.MaxValue);
         if (count == 0) stored.Remove(variety); else stored[variety] = count;
         return JsonSerializer.Serialize(stored);
     }
@@ -90,7 +80,7 @@ public static class SpectreBook
     public static void Join(ISavedData character, ISavedData account, string owner, Func<string, bool> isItem)
     {
         string? json = character.Get(Items);
-        if (json == "{}") return;
+        if (account.Get(OwnedItems + owner) is not null) return;
         var ownLibrary = Read(character.Get(Library));
         var own = ReadStored(json) ?? ownLibrary.Where(isItem).ToDictionary(v => v, _ => 1, StringComparer.Ordinal);
         account.Change(Library, now => Merge(now, ownLibrary));
@@ -106,6 +96,7 @@ public static class SpectreBook
         if (ReadStored(account.Get(OwnedItems + owner)) is not { } owned) return;
         string back = Add(ReadStored(character.Get(Items)) ?? [], owned);
         character.Change(Items, _ => back);
+        character.Change(Library, now => Merge(now, owned.Keys));
         account.Remove(OwnedItems + owner);
     }
 
@@ -147,7 +138,7 @@ public static class SpectreBook
     static string Add(Dictionary<string, int> to, IReadOnlyDictionary<string, int> more)
     {
         foreach (var (variety, count) in more)
-            if (count > 0) to[variety] = to.GetValueOrDefault(variety) + count;
+            if (count > 0) to[variety] = (int)Math.Min(int.MaxValue, (long)to.GetValueOrDefault(variety) + count);
         return JsonSerializer.Serialize(to);
     }
 
@@ -173,6 +164,26 @@ public static class SpectreBook
     public static string ListReply(string head, IReadOnlyList<string> described) =>
         head + string.Join(", ", described.Take(ListedInChat))
         + (described.Count > ListedInChat ? $" ... and {described.Count - ListedInChat} more: narrow it with /spectres <words>, or use the window." : "");
+
+    // A character can leave the shared library while still using somebody else's item.
+    // Charge each character's own items first, then the shared pool, then any returned deposits.
+    public static void ReserveBorrowed(Dictionary<string, int> reserved, IEnumerable<string> summons, Dictionary<string, int> personal)
+    {
+        foreach (var group in summons.GroupBy(v => v, StringComparer.Ordinal))
+        {
+            int borrowed = group.Count() - personal.GetValueOrDefault(group.Key);
+            if (borrowed > 0) reserved[group.Key] = (int)Math.Min(int.MaxValue, (long)reserved.GetValueOrDefault(group.Key) + borrowed);
+        }
+    }
+
+    public static IEnumerable<string> SavedVarieties(string? json)
+    {
+        if (json is null) return [];
+        var saved = JsonSerializer.Deserialize<SavedSummon?[]>(json) ?? throw new JsonException();
+        return saved.Select(s => s?.Variety ?? throw new JsonException());
+    }
+
+    sealed record SavedSummon(string Variety);
 
     /// <summary>Why a corpse-item spectre cannot be laid now; null when one of its stored items is free.</summary>
     public static string? ItemRefusal(string name, int stored, int inUse) =>

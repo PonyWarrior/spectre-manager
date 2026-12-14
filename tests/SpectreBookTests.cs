@@ -1,5 +1,6 @@
 using GameServer.Modding;
 using LocalExile.Mods.SpectreManager;
+using LocalExile.Mods.SpectreManager.Client;
 
 internal static class SpectreManagerTestRunner
 {
@@ -11,6 +12,8 @@ internal static class SpectreManagerTestRunner
             SpectreFilterTests.Run();
             SpectreScaleTests.Run();
             StatWordingTests.Run();
+            HardeningTests.Run();
+            ParserHardeningTests.Run();
             Console.WriteLine("Spectre Manager library, stored items, favorites, messages, filter and stat wording checks passed.");
             return 0;
         }
@@ -63,7 +66,6 @@ internal static class SpectreBookTests
 
     public static void Run()
     {
-        CarryOverMovesOldSavesOnce();
         ReadToleratesMissingAndBadText();
         MergeAppendsOnlyUnknownTypes();
         RememberPutsTheNewestFirst();
@@ -73,22 +75,6 @@ internal static class SpectreBookTests
         MessagesAndRefusals();
         ScopeChoiceWinsOverTheSetting();
         JoiningTheAccountMovesTheCharactersItems();
-    }
-
-    static void CarryOverMovesOldSavesOnce()
-    {
-        var data = new MemoryData();
-        data.Values["spectrelibrary.spectres"] = "[\"a\"]";
-        data.Values["spectrelibrary.favorites"] = "[\"a\"]";
-        data.Values["spectremanager.favorites"] = "[\"b\"]"; // newer save wins
-        data.Values["other.key"] = "x";
-        SpectreBook.CarryOver(data);
-        Assert.Equal("[\"a\"]", data.Get("spectremanager.spectres"), "library carried over");
-        Assert.Equal("[\"b\"]", data.Get("spectremanager.favorites"), "an existing new key is kept");
-        Assert.Equal(0, data.Keys("spectrelibrary.").Count, "old keys removed");
-        Assert.Equal("x", data.Get("other.key"), "other mods' keys untouched");
-        SpectreBook.CarryOver(data);
-        Assert.Equal(3, data.Values.Count, "a second carry-over changes nothing");
     }
 
     static void ReadToleratesMissingAndBadText()
@@ -187,6 +173,7 @@ internal static class SpectreBookTests
         campaign.Values["spectremanager.favorites"] = $"[\"{BigCrab}\"]";
 
         int Shared(string v) => SpectreBook.SharedStored(account).GetValueOrDefault(v);
+        int Own(string owner) => (SpectreBook.ReadStored(account.Get("spectremanager.items.by." + owner)) ?? []).GetValueOrDefault(Hydra);
         SpectreBook.Join(bot, account, "Bot", IsItem);
         SpectreBook.Join(campaign, account, "Campaign", IsItem);
         Assert.Equal(3, Shared(Hydra), "1 + 2 hydras shared");
@@ -200,6 +187,8 @@ internal static class SpectreBookTests
         // raising from an item while shared credits the raiser; going back takes exactly one's own items
         SpectreBook.ChangeSharedStored(account, "Campaign", Hydra, +1);
         Assert.Equal(4, Shared(Hydra), "raised while shared");
+        Assert.Equal(3, Own("Campaign"), "the raise is credited to campaign");
+        Assert.Equal(1, Own("Bot"), "bot keeps its own 1");
         SpectreBook.Leave(campaign, account, "Campaign");
         Assert.Equal(3, SpectreBook.ReadStored(campaign.Get("spectremanager.items"))![Hydra], "campaign takes its 3 back");
         Assert.Equal(1, Shared(Hydra), "bot's one stays shared");

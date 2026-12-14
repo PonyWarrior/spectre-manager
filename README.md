@@ -54,7 +54,7 @@ replaces.
 
 | | Version |
 |---|---|
-| LocalExile | newer than v0.7.3-beta (needs [#1937](https://github.com/LocalExile/LocalExile/pull/1937)) |
+| LocalExile | v0.8.0-beta (needs [#1937](https://github.com/LocalExile/LocalExile/pull/1937)) |
 | Window (optional) | [LocalExile Client Extender](https://github.com/LocalExile/LocalExile-ClientExtender) 1.6.11 or newer, client 3.29.3d |
 
 ## Install
@@ -70,7 +70,7 @@ the same layout as [LocalExile-Mods](https://github.com/LocalExile/LocalExile-Mo
 <!-- mods-table:start -->
 | Mod | What it does |
 |---|---|
-| [spectremanager](mods/spectremanager/) | Remembers every spectre you raise, corpse-item spectres included, and raises, replaces or unsummons them from a window (Alt+L, needs LECE) or with /spectres in chat. |
+| [spectremanager](mods/spectremanager/) | Remembers every spectre you raise, corpse-item spectres included, and lets you summon corpses with /spectres or manage your spectres from a window (Alt+L, needs LECE). |
 <!-- mods-table:end -->
 
 By hand, from this folder (`<LocalExile>` is your LocalExile checkout, default `..\LocalExile`):
@@ -82,7 +82,8 @@ dotnet build mods\spectremanager\Client\SpectreManager.Client.csproj -p:LocalExi
 
 - **Server half** → `<LocalExile>\Mods\Binaries\spectremanager\`. A running Gateway loads it.
 - **Client half** → `<LocalExile>\Client\Mods\spectremanager\`. It needs LECE in `<LocalExile>\Client`, or
-  `-p:ClientSdkFeed=<folder with the LECE .nupkg>`. Restart the client. The menu icon appears from the second start.
+  `-p:ClientSdkFeed=<folder with the LECE .nupkg>`. Restart the client. A copy by hand may leave the menu icon
+  blank (Waypoint's install does not); Alt+L still opens the window.
 
 Tests:
 
@@ -92,19 +93,12 @@ dotnet run --project tests\SpectreManager.Tests.csproj -p:LocalExileRoot=<LocalE
 
 ## Notes
 
-- Libraries saved by earlier versions (called Spectre Library) move over automatically.
-- Also submitted to [LocalExile-Mods](https://github.com/LocalExile/LocalExile-Mods) (LocalExile/LocalExile-Mods#127).
-  `mods/spectremanager/` is kept identical to that submission, so its README and file comments speak of LocalExile-Mods
+- Merged into [LocalExile-Mods](https://github.com/LocalExile/LocalExile-Mods) (LocalExile/LocalExile-Mods#127).
+  `mods/spectremanager/` is kept identical to the copy there, so its README and file comments speak of LocalExile-Mods
   as "this repository".
-- What the client half writes, all in its own folder (`Client\Mods\spectremanager\`, deleted with it):
-  - `cache\previews\<hash of the model path>\f_NN.dds` (+ `.dds.header`): the card animations, rendered on your
-    machine from your own game files the first time a card shows (a `failed.txt` there marks a model that could not be
-    drawn). The animations are read with the game's own decompressor through LECE 1.6.0; on an older client extender new
-    cards have no picture and the window says `No new previews`.
-  - `files\Art\UIImages1.txt`: the game's own list of UI images, copied from your install with the menu icon's six
-    names added, so the menu entry can show its icon from the second start. It is refreshed when the game's list changes.
-    LECE serves this file even when the mod is turned off; delete it before you switch to another game client build.
-    Another mod that also replaces `Art/UIImages1.txt` would conflict with it (one of the two wins).
+- The server saves libraries under `data/mods/spectremanager/`, one file per account and league.
+- The client half reads stock models and textures through LECE and renders the card previews in memory for the
+  current page. It never writes to the game archives.
 
 ## Credits
 

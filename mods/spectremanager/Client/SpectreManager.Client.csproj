@@ -47,9 +47,8 @@
       <Private>false</Private>
     </Reference>
 
-    <!-- The unified mod.json beside spectremanager.Client.dll for the LECE ClientModLoader. -->
-    <!-- Menu button texture (drawn for this mod): the payloadDir in mod.json, served by LECE at client start. -->
     <None Include="..\client-assets\**" Link="client-assets\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The unified mod.json beside spectremanager.Client.dll for the LECE ClientModLoader. -->
     <None Include="..\mod.json" Link="mod.json" Condition="Exists('..\mod.json')" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

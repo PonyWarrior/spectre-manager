@@ -54,7 +54,7 @@ replaces.
 
 | | Version |
 |---|---|
-| LocalExile | v0.8.0-beta (needs [#1937](https://github.com/LocalExile/LocalExile/pull/1937)) |
+| LocalExile | v0.8.0-beta, v0.9.0-beta or v0.9.1-beta (needs [#1937](https://github.com/LocalExile/LocalExile/pull/1937)) |
 | Window (optional) | [LocalExile Client Extender](https://github.com/LocalExile/LocalExile-ClientExtender) 1.6.11 or newer, client 3.29.3d |
 
 ## Install
